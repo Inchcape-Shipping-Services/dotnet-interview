@@ -3,7 +3,7 @@ using TodoApi.Models;
 
 namespace TodoApi.Services
 {
-    public class TodoService
+    public class TodoService : ITodoService
     {
         private string _connectionString = "Data Source=todos.db";
 
@@ -17,11 +17,15 @@ namespace TodoApi.Services
             connection.Open();
 
             var command = connection.CreateCommand();
-            command.CommandText = $@"
+            command.CommandText = @"
                 INSERT INTO Todos (Title, Description, IsCompleted, CreatedAt)
-                VALUES ('{todo.Title}', '{todo.Description}', {(todo.IsCompleted ? 1 : 0)}, '{DateTime.UtcNow.ToString("o")}');
+                VALUES (@Title, @Description, @IsCompleted, @CreatedAt);
                 SELECT last_insert_rowid();
             ";
+            command.Parameters.AddWithValue("@Title", todo.Title);
+            command.Parameters.AddWithValue("@Description", todo.Description ?? string.Empty);
+            command.Parameters.AddWithValue("@IsCompleted", todo.IsCompleted ? 1 : 0);
+            command.Parameters.AddWithValue("@CreatedAt", DateTime.UtcNow.ToString("o"));
 
             var id = Convert.ToInt32(command.ExecuteScalar());
             todo.Id = id;
@@ -60,7 +64,8 @@ namespace TodoApi.Services
             connection.Open();
 
             var command = connection.CreateCommand();
-            command.CommandText = $"SELECT * FROM Todos WHERE Id = {id}";
+            command.CommandText = "SELECT * FROM Todos WHERE Id = @Id";
+            command.Parameters.AddWithValue("@Id", id);
 
             using var reader = command.ExecuteReader();
             if (reader.Read())
@@ -84,11 +89,15 @@ namespace TodoApi.Services
             connection.Open();
 
             var command = connection.CreateCommand();
-            command.CommandText = $@"
+            command.CommandText = @"
                 UPDATE Todos
-                SET Title = '{todo.Title}', Description = '{todo.Description}', IsCompleted = {(todo.IsCompleted ? 1 : 0)}
-                WHERE Id = {id}
+                SET Title = @Title, Description = @Description, IsCompleted = @IsCompleted
+                WHERE Id = @Id
             ";
+            command.Parameters.AddWithValue("@Title", todo.Title);
+            command.Parameters.AddWithValue("@Description", todo.Description ?? string.Empty);
+            command.Parameters.AddWithValue("@IsCompleted", todo.IsCompleted ? 1 : 0);
+            command.Parameters.AddWithValue("@Id", id);
 
             var rowsAffected = command.ExecuteNonQuery();
 
@@ -102,7 +111,8 @@ namespace TodoApi.Services
             connection.Open();
 
             var command = connection.CreateCommand();
-            command.CommandText = $"DELETE FROM Todos WHERE Id = {id}";
+            command.CommandText = "DELETE FROM Todos WHERE Id = @Id";
+            command.Parameters.AddWithValue("@Id", id);
 
             var rowsAffected = command.ExecuteNonQuery();
             return rowsAffected > 0;
