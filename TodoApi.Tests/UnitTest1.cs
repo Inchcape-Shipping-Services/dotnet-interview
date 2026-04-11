@@ -1,24 +1,41 @@
-using Xunit;
-using TodoApi.Services;
-using TodoApi.Models;
-using TodoApi.Controllers;
 using Microsoft.AspNetCore.Mvc;
-
+using Microsoft.Extensions.Configuration;
+using TodoApi.Controllers;
+using TodoApi.Models;
+using TodoApi.Services;
+using Xunit;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Configuration;
 namespace TodoApi.Tests;
 
 public class UnitTest1
 {
+
+    private readonly ITodoService service;
+    private readonly IConfiguration configuration;
+    public UnitTest1()
+    {
+        // 1. Setup real configuration for Service Tests
+        // We can point to a special "test" database so we don't ruin your real one
+        var myConfiguration = new Dictionary<string, string> {
+            {"ConnectionStrings:DefaultConnection", "Data Source=todos.db"}
+        };
+
+        configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(myConfiguration)
+            .Build();
+
+        service = new TodoService(configuration);
+    }
     [Fact]
     public void Test1()
     {
-        var service = new TodoService();
         Assert.True(true);
     }
 
     [Fact]
     public void TestCreateTodo()
     {
-        var service = new TodoService();
         var todo = new Todo
         {
             Title = "Test",
@@ -35,7 +52,6 @@ public class UnitTest1
     [Fact]
     public void TestGetTodo()
     {
-        var service = new TodoService();
         var todos = service.GetAllTodos();
 
         Assert.True(todos.Count > 0);
@@ -44,7 +60,6 @@ public class UnitTest1
     [Fact]
     public void UpdateTest()
     {
-        var service = new TodoService();
         var todo = new Todo
         {
             Title = "Updated",
@@ -59,7 +74,6 @@ public class UnitTest1
     [Fact]
     public void DeleteWorks()
     {
-        var service = new TodoService();
         var result = service.DeleteTodo(999);
 
         Assert.False(result);
@@ -68,10 +82,10 @@ public class UnitTest1
     [Fact]
     public void ControllerTest()
     {
-        var controller = new TodoController();
+        TodoController controller = new TodoController(service);
         var todo = new Todo { Title = "Test", Description = "Desc" };
 
-        var result = controller.CreateTodo(todo);
+        var result = controller.Create(todo);
 
         Assert.NotNull(result);
     }
@@ -79,8 +93,6 @@ public class UnitTest1
     [Fact]
     public void TestEverything()
     {
-        var service = new TodoService();
-
         var todo1 = service.CreateTodo(new Todo { Title = "1", Description = "D1" });
         var todo2 = service.CreateTodo(new Todo { Title = "2", Description = "D2" });
 
