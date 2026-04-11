@@ -3,12 +3,15 @@ using TodoApi.Models;
 
 namespace TodoApi.Services
 {
-    public class TodoService
+    public class TodoService : ITodoService
     {
-        private string _connectionString = "Data Source=todos.db";
+        private readonly string _connectionString;
 
-        public TodoService()
+        // Injecting IConfiguration allows DI to pass settings from appsettings.json
+        public TodoService(IConfiguration configuration)
         {
+            _connectionString = configuration.GetConnectionString("DefaultConnection")
+                                ?? "Data Source=todos.db";
         }
 
         public Todo CreateTodo(Todo todo)
@@ -16,15 +19,19 @@ namespace TodoApi.Services
             using var connection = new SqliteConnection(_connectionString);
             connection.Open();
 
+            //Use parameters to prevent SQL injection
             var command = connection.CreateCommand();
-            command.CommandText = $@"
+            command.CommandText = @"
                 INSERT INTO Todos (Title, Description, IsCompleted, CreatedAt)
-                VALUES ('{todo.Title}', '{todo.Description}', {(todo.IsCompleted ? 1 : 0)}, '{DateTime.UtcNow.ToString("o")}');
-                SELECT last_insert_rowid();
-            ";
+                VALUES (@title, @desc, @isComp, @created);
+                SELECT last_insert_rowid();";
 
-            var id = Convert.ToInt32(command.ExecuteScalar());
-            todo.Id = id;
+            command.Parameters.AddWithValue("@title", todo.Title);
+            command.Parameters.AddWithValue("@desc", todo.Description ?? (object)DBNull.Value);
+            command.Parameters.AddWithValue("@isComp", todo.IsCompleted ? 1 : 0);
+            command.Parameters.AddWithValue("@created", DateTime.UtcNow.ToString("o"));
+
+            todo.Id = Convert.ToInt32(command.ExecuteScalar());
             todo.CreatedAt = DateTime.UtcNow;
             return todo;
         }
@@ -41,16 +48,8 @@ namespace TodoApi.Services
             using var reader = command.ExecuteReader();
             while (reader.Read())
             {
-                todos.Add(new Todo
-                {
-                    Id = reader.GetInt32(0),
-                    Title = reader.GetString(1),
-                    Description = reader.GetString(2),
-                    IsCompleted = reader.GetInt32(3) == 1,
-                    CreatedAt = DateTime.Parse(reader.GetString(4))
-                });
+                todos.Add(MapReaderToTodo(reader));
             }
-
             return todos;
         }
 
@@ -60,22 +59,11 @@ namespace TodoApi.Services
             connection.Open();
 
             var command = connection.CreateCommand();
-            command.CommandText = $"SELECT * FROM Todos WHERE Id = {id}";
+            command.CommandText = "SELECT * FROM Todos WHERE Id = @id";
+            command.Parameters.AddWithValue("@id", id);
 
             using var reader = command.ExecuteReader();
-            if (reader.Read())
-            {
-                return new Todo
-                {
-                    Id = reader.GetInt32(0),
-                    Title = reader.GetString(1),
-                    Description = reader.GetString(2),
-                    IsCompleted = reader.GetInt32(3) == 1,
-                    CreatedAt = DateTime.Parse(reader.GetString(4))
-                };
-            }
-
-            return null;
+            return reader.Read() ? MapReaderToTodo(reader) : null;
         }
 
         public Todo UpdateTodo(int id, Todo todo)
@@ -84,14 +72,17 @@ namespace TodoApi.Services
             connection.Open();
 
             var command = connection.CreateCommand();
-            command.CommandText = $@"
+            command.CommandText = @"
                 UPDATE Todos
-                SET Title = '{todo.Title}', Description = '{todo.Description}', IsCompleted = {(todo.IsCompleted ? 1 : 0)}
-                WHERE Id = {id}
-            ";
+                SET Title = @title, Description = @desc, IsCompleted = @isComp
+                WHERE Id = @id";
 
-            var rowsAffected = command.ExecuteNonQuery();
+            command.Parameters.AddWithValue("@id", id);
+            command.Parameters.AddWithValue("@title", todo.Title);
+            command.Parameters.AddWithValue("@desc", todo.Description);
+            command.Parameters.AddWithValue("@isComp", todo.IsCompleted ? 1 : 0);
 
+            command.ExecuteNonQuery();
             todo.Id = id;
             return todo;
         }
@@ -102,10 +93,23 @@ namespace TodoApi.Services
             connection.Open();
 
             var command = connection.CreateCommand();
-            command.CommandText = $"DELETE FROM Todos WHERE Id = {id}";
+            command.CommandText = "DELETE FROM Todos WHERE Id = @id";
+            command.Parameters.AddWithValue("@id", id);
 
-            var rowsAffected = command.ExecuteNonQuery();
-            return rowsAffected > 0;
+            return command.ExecuteNonQuery() > 0;
+        }
+
+
+        private Todo MapReaderToTodo(SqliteDataReader reader)
+        {
+            return new Todo
+            {
+                Id = reader.GetInt32(0),
+                Title = reader.GetString(1),
+                Description = reader.IsDBNull(2) ? null : reader.GetString(2),
+                IsCompleted = reader.GetInt32(3) == 1,
+                CreatedAt = DateTime.Parse(reader.GetString(4))
+            };
         }
     }
 }

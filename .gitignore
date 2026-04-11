@@ -15,3 +15,7 @@ x86/
 
 # NuGet Packages
 *.nupkg
+*.props
+*.targets
+*.json
+*.cache
