@@ -12,6 +12,9 @@
 [Rr]elease/
 x64/
 x86/
+[Bb]in/
+[Oo]bj/
+*.db
 
 # NuGet Packages
 *.nupkg

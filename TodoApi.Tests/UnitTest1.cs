@@ -1,95 +1,156 @@
-using Xunit;
-using TodoApi.Services;
+using System.Threading.Tasks;
+using Microsoft.EntityFrameworkCore;
+using TodoApi.Data;
 using TodoApi.Models;
-using TodoApi.Controllers;
-using Microsoft.AspNetCore.Mvc;
+using TodoApi.Services;
 
 namespace TodoApi.Tests;
 
-public class UnitTest1
+public class TodoServiceTests : IDisposable
 {
-    [Fact]
-    public void Test1()
+    private readonly string _databasePath;
+    private readonly TodoDbContext _dbContext;
+    private readonly TodoService _service;
+
+    public TodoServiceTests()
     {
-        var service = new TodoService();
-        Assert.True(true);
+        _databasePath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid()}.db");
+        var options = new DbContextOptionsBuilder<TodoDbContext>()
+            .UseSqlite($"Data Source={_databasePath}")
+            .Options;
+
+        _dbContext = new TodoDbContext(options);
+        _dbContext.Database.EnsureCreated();
+
+        _service = new TodoService(_dbContext);
     }
 
     [Fact]
-    public void TestCreateTodo()
+    public async Task CreateTodoAsync_ShouldPersistAndReturnTodo()
     {
-        var service = new TodoService();
-        var todo = new Todo
+        var created = await _service.CreateTodoAsync(new CreateTodoRequest
         {
-            Title = "Test",
-            Description = "Test Description",
+            Title = "Write tests",
+            Description = "Add positive and negative scenarios",
             IsCompleted = false
-        };
+        });
 
-        var result = service.CreateTodo(todo);
+        Assert.True(created.Id > 0);
 
-        Assert.NotNull(result);
-        Assert.True(result.Id > 0);
+        var fromDb = await _service.GetTodoByIdAsync(created.Id);
+        Assert.NotNull(fromDb);
+        Assert.Equal("Write tests", fromDb!.Title);
     }
 
     [Fact]
-    public void TestGetTodo()
+    public async Task GetAllTodosAsync_ShouldReturnAllTodos()
     {
-        var service = new TodoService();
-        var todos = service.GetAllTodos();
-
-        Assert.True(todos.Count > 0);
-    }
-
-    [Fact]
-    public void UpdateTest()
-    {
-        var service = new TodoService();
-        var todo = new Todo
+        await _service.CreateTodoAsync(new CreateTodoRequest
         {
-            Title = "Updated",
-            Description = "Updated Description",
+            Title = "Task 1",
+            Description = "First task",
+            IsCompleted = false
+        });
+
+        await _service.CreateTodoAsync(new CreateTodoRequest
+        {
+            Title = "Task 2",
+            Description = "Second task",
             IsCompleted = true
-        };
+        });
 
-        var result = service.UpdateTodo(1, todo);
-        Assert.NotNull(result);
+        var todos = await _service.GetAllTodosAsync();
+
+        Assert.Equal(2, todos.Count);
+        Assert.Contains(todos, todo => todo.Title == "Task 1");
+        Assert.Contains(todos, todo => todo.Title == "Task 2");
     }
 
     [Fact]
-    public void DeleteWorks()
+    public async Task GetTodoByIdAsync_ShouldReturnNull_WhenTodoDoesNotExist()
     {
-        var service = new TodoService();
-        var result = service.DeleteTodo(999);
+        var result = await _service.GetTodoByIdAsync(404);
 
-        Assert.False(result);
+        Assert.Null(result);
     }
 
     [Fact]
-    public void ControllerTest()
+    public async Task UpdateTodoAsync_ShouldReturnUpdatedTodo_WhenTodoExists()
     {
-        var controller = new TodoController();
-        var todo = new Todo { Title = "Test", Description = "Desc" };
+        var created = await _service.CreateTodoAsync(new CreateTodoRequest
+        {
+            Title = "Original title",
+            Description = "Original description",
+            IsCompleted = false
+        });
 
-        var result = controller.CreateTodo(todo);
+        var updated = await _service.UpdateTodoAsync(created.Id, new UpdateTodoRequest
+        {
+            Title = "Updated title",
+            Description = "Updated description",
+            IsCompleted = true
+        });
 
-        Assert.NotNull(result);
+        Assert.NotNull(updated);
+        Assert.Equal("Updated title", updated!.Title);
+        Assert.True(updated.IsCompleted);
     }
 
     [Fact]
-    public void TestEverything()
+    public async Task UpdateTodoAsync_ShouldReturnNull_WhenTodoDoesNotExist()
     {
-        var service = new TodoService();
+        var result = await _service.UpdateTodoAsync(9999, new UpdateTodoRequest
+        {
+            Title = "Missing",
+            Description = "Missing",
+            IsCompleted = false
+        });
 
-        var todo1 = service.CreateTodo(new Todo { Title = "1", Description = "D1" });
-        var todo2 = service.CreateTodo(new Todo { Title = "2", Description = "D2" });
+        Assert.Null(result);
+    }
 
-        var all = service.GetAllTodos();
+    [Fact]
+    public async Task DeleteTodoAsync_ShouldReturnFalse_WhenTodoDoesNotExist()
+    {
+        var deleted = await _service.DeleteTodoAsync(9999);
 
-        service.UpdateTodo(todo1.Id, new Todo { Title = "Updated", Description = "D1" });
+        Assert.False(deleted);
+    }
 
-        service.DeleteTodo(todo2.Id);
+    [Fact]
+    public async Task DeleteTodoAsync_ShouldRemoveTodo_WhenTodoExists()
+    {
+        var created = await _service.CreateTodoAsync(new CreateTodoRequest
+        {
+            Title = "Delete me",
+            Description = "Delete flow",
+            IsCompleted = false
+        });
 
-        Assert.True(all.Count >= 2);
+        var deleted = await _service.DeleteTodoAsync(created.Id);
+        var afterDelete = await _service.GetTodoByIdAsync(created.Id);
+
+        Assert.True(deleted);
+        Assert.Null(afterDelete);
+    }
+
+    [Fact]
+    public async Task CreateTodoAsync_ShouldThrow_WhenTitleIsEmpty()
+    {
+        await Assert.ThrowsAsync<ArgumentException>(() => _service.CreateTodoAsync(new CreateTodoRequest
+        {
+            Title = " ",
+            Description = "Invalid",
+            IsCompleted = false
+        }));
+    }
+
+    public void Dispose()
+    {
+        _dbContext.Dispose();
+        if (File.Exists(_databasePath))
+        {
+            File.Delete(_databasePath);
+        }
     }
 }

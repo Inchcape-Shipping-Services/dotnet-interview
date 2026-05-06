@@ -1,111 +1,82 @@
-using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using TodoApi.Data;
 using TodoApi.Models;
 
-namespace TodoApi.Services
+namespace TodoApi.Services;
+
+public class TodoService : ITodoService
 {
-    public class TodoService
+    private readonly TodoDbContext _dbContext;
+
+    public TodoService(TodoDbContext dbContext)
     {
-        private string _connectionString = "Data Source=todos.db";
+        _dbContext = dbContext;
+    }
 
-        public TodoService()
+    public async Task<Todo> CreateTodoAsync(CreateTodoRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.Title))
         {
+            throw new ArgumentException("Title is required.", nameof(request.Title));
         }
 
-        public Todo CreateTodo(Todo todo)
+        var todo = new Todo
         {
-            using var connection = new SqliteConnection(_connectionString);
-            connection.Open();
+            Title = request.Title.Trim(),
+            Description = request.Description?.Trim() ?? string.Empty,
+            IsCompleted = request.IsCompleted,
+            CreatedAt = DateTime.UtcNow
+        };
 
-            var command = connection.CreateCommand();
-            command.CommandText = $@"
-                INSERT INTO Todos (Title, Description, IsCompleted, CreatedAt)
-                VALUES ('{todo.Title}', '{todo.Description}', {(todo.IsCompleted ? 1 : 0)}, '{DateTime.UtcNow.ToString("o")}');
-                SELECT last_insert_rowid();
-            ";
+        await _dbContext.Todos.AddAsync(todo);
+        await _dbContext.SaveChangesAsync();
 
-            var id = Convert.ToInt32(command.ExecuteScalar());
-            todo.Id = id;
-            todo.CreatedAt = DateTime.UtcNow;
-            return todo;
+        return todo;
+    }
+
+    public async Task<IReadOnlyList<Todo>> GetAllTodosAsync()
+    {
+        return await _dbContext.Todos
+            .OrderBy(t => t.Id)
+            .ToListAsync();
+    }
+
+    public async Task<Todo?> GetTodoByIdAsync(int id)
+    {
+        return await _dbContext.Todos.FindAsync(id);
+    }
+
+    public async Task<Todo?> UpdateTodoAsync(int id, UpdateTodoRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.Title))
+        {
+            throw new ArgumentException("Title is required.", nameof(request.Title));
         }
 
-        public List<Todo> GetAllTodos()
+        var todo = await _dbContext.Todos.FindAsync(id);
+        if (todo is null)
         {
-            var todos = new List<Todo>();
-            using var connection = new SqliteConnection(_connectionString);
-            connection.Open();
-
-            var command = connection.CreateCommand();
-            command.CommandText = "SELECT * FROM Todos";
-
-            using var reader = command.ExecuteReader();
-            while (reader.Read())
-            {
-                todos.Add(new Todo
-                {
-                    Id = reader.GetInt32(0),
-                    Title = reader.GetString(1),
-                    Description = reader.GetString(2),
-                    IsCompleted = reader.GetInt32(3) == 1,
-                    CreatedAt = DateTime.Parse(reader.GetString(4))
-                });
-            }
-
-            return todos;
-        }
-
-        public Todo GetTodoById(int id)
-        {
-            using var connection = new SqliteConnection(_connectionString);
-            connection.Open();
-
-            var command = connection.CreateCommand();
-            command.CommandText = $"SELECT * FROM Todos WHERE Id = {id}";
-
-            using var reader = command.ExecuteReader();
-            if (reader.Read())
-            {
-                return new Todo
-                {
-                    Id = reader.GetInt32(0),
-                    Title = reader.GetString(1),
-                    Description = reader.GetString(2),
-                    IsCompleted = reader.GetInt32(3) == 1,
-                    CreatedAt = DateTime.Parse(reader.GetString(4))
-                };
-            }
-
             return null;
         }
 
-        public Todo UpdateTodo(int id, Todo todo)
+        todo.Title = request.Title.Trim();
+        todo.Description = request.Description?.Trim() ?? string.Empty;
+        todo.IsCompleted = request.IsCompleted;
+
+        await _dbContext.SaveChangesAsync();
+        return todo;
+    }
+
+    public async Task<bool> DeleteTodoAsync(int id)
+    {
+        var todo = await _dbContext.Todos.FindAsync(id);
+        if (todo is null)
         {
-            using var connection = new SqliteConnection(_connectionString);
-            connection.Open();
-
-            var command = connection.CreateCommand();
-            command.CommandText = $@"
-                UPDATE Todos
-                SET Title = '{todo.Title}', Description = '{todo.Description}', IsCompleted = {(todo.IsCompleted ? 1 : 0)}
-                WHERE Id = {id}
-            ";
-
-            var rowsAffected = command.ExecuteNonQuery();
-
-            todo.Id = id;
-            return todo;
+            return false;
         }
 
-        public bool DeleteTodo(int id)
-        {
-            using var connection = new SqliteConnection(_connectionString);
-            connection.Open();
-
-            var command = connection.CreateCommand();
-            command.CommandText = $"DELETE FROM Todos WHERE Id = {id}";
-
-            var rowsAffected = command.ExecuteNonQuery();
-            return rowsAffected > 0;
-        }
+        _dbContext.Todos.Remove(todo);
+        await _dbContext.SaveChangesAsync();
+        return true;
     }
 }
