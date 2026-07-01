@@ -3,29 +3,51 @@ using TodoApi.Models;
 
 namespace TodoApi.Services
 {
-    public class TodoService
+    public class TodoService : ITodoService
     {
-        private string _connectionString = "Data Source=todos.db";
+        private readonly string _connectionString;
 
-        public TodoService()
+        public TodoService(string connectionString)
         {
+            _connectionString = connectionString;
         }
 
-        public Todo CreateTodo(Todo todo)
+        public void InitializeDatabase()
         {
             using var connection = new SqliteConnection(_connectionString);
             connection.Open();
 
             var command = connection.CreateCommand();
-            command.CommandText = $@"
+            command.CommandText = @"
+                CREATE TABLE IF NOT EXISTS Todos (
+                    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    Title TEXT NOT NULL,
+                    Description TEXT,
+                    IsCompleted INTEGER NOT NULL DEFAULT 0,
+                    CreatedAt TEXT NOT NULL
+                )";
+            command.ExecuteNonQuery();
+        }
+
+        public Todo CreateTodo(Todo todo)
+        {
+            todo.CreatedAt = DateTime.UtcNow;
+
+            using var connection = new SqliteConnection(_connectionString);
+            connection.Open();
+
+            var command = connection.CreateCommand();
+            command.CommandText = @"
                 INSERT INTO Todos (Title, Description, IsCompleted, CreatedAt)
-                VALUES ('{todo.Title}', '{todo.Description}', {(todo.IsCompleted ? 1 : 0)}, '{DateTime.UtcNow.ToString("o")}');
-                SELECT last_insert_rowid();
-            ";
+                VALUES (@title, @description, @isCompleted, @createdAt);
+                SELECT last_insert_rowid();";
+            command.Parameters.AddWithValue("@title", todo.Title);
+            command.Parameters.AddWithValue("@description", (object?)todo.Description ?? DBNull.Value);
+            command.Parameters.AddWithValue("@isCompleted", todo.IsCompleted ? 1 : 0);
+            command.Parameters.AddWithValue("@createdAt", todo.CreatedAt.ToString("o"));
 
             var id = Convert.ToInt32(command.ExecuteScalar());
             todo.Id = id;
-            todo.CreatedAt = DateTime.UtcNow;
             return todo;
         }
 
@@ -36,61 +58,52 @@ namespace TodoApi.Services
             connection.Open();
 
             var command = connection.CreateCommand();
-            command.CommandText = "SELECT * FROM Todos";
+            command.CommandText = "SELECT Id, Title, Description, IsCompleted, CreatedAt FROM Todos";
 
             using var reader = command.ExecuteReader();
             while (reader.Read())
             {
-                todos.Add(new Todo
-                {
-                    Id = reader.GetInt32(0),
-                    Title = reader.GetString(1),
-                    Description = reader.GetString(2),
-                    IsCompleted = reader.GetInt32(3) == 1,
-                    CreatedAt = DateTime.Parse(reader.GetString(4))
-                });
+                todos.Add(ReadTodo(reader));
             }
 
             return todos;
         }
 
-        public Todo GetTodoById(int id)
+        public Todo? GetTodoById(int id)
         {
             using var connection = new SqliteConnection(_connectionString);
             connection.Open();
 
             var command = connection.CreateCommand();
-            command.CommandText = $"SELECT * FROM Todos WHERE Id = {id}";
+            command.CommandText = "SELECT Id, Title, Description, IsCompleted, CreatedAt FROM Todos WHERE Id = @id";
+            command.Parameters.AddWithValue("@id", id);
 
             using var reader = command.ExecuteReader();
             if (reader.Read())
             {
-                return new Todo
-                {
-                    Id = reader.GetInt32(0),
-                    Title = reader.GetString(1),
-                    Description = reader.GetString(2),
-                    IsCompleted = reader.GetInt32(3) == 1,
-                    CreatedAt = DateTime.Parse(reader.GetString(4))
-                };
+                return ReadTodo(reader);
             }
 
             return null;
         }
 
-        public Todo UpdateTodo(int id, Todo todo)
+        public Todo? UpdateTodo(int id, Todo todo)
         {
             using var connection = new SqliteConnection(_connectionString);
             connection.Open();
 
             var command = connection.CreateCommand();
-            command.CommandText = $@"
+            command.CommandText = @"
                 UPDATE Todos
-                SET Title = '{todo.Title}', Description = '{todo.Description}', IsCompleted = {(todo.IsCompleted ? 1 : 0)}
-                WHERE Id = {id}
-            ";
+                SET Title = @title, Description = @description, IsCompleted = @isCompleted
+                WHERE Id = @id";
+            command.Parameters.AddWithValue("@title", todo.Title);
+            command.Parameters.AddWithValue("@description", (object?)todo.Description ?? DBNull.Value);
+            command.Parameters.AddWithValue("@isCompleted", todo.IsCompleted ? 1 : 0);
+            command.Parameters.AddWithValue("@id", id);
 
-            var rowsAffected = command.ExecuteNonQuery();
+            if (command.ExecuteNonQuery() == 0)
+                return null;
 
             todo.Id = id;
             return todo;
@@ -102,10 +115,22 @@ namespace TodoApi.Services
             connection.Open();
 
             var command = connection.CreateCommand();
-            command.CommandText = $"DELETE FROM Todos WHERE Id = {id}";
+            command.CommandText = "DELETE FROM Todos WHERE Id = @id";
+            command.Parameters.AddWithValue("@id", id);
 
-            var rowsAffected = command.ExecuteNonQuery();
-            return rowsAffected > 0;
+            return command.ExecuteNonQuery() > 0;
+        }
+
+        private static Todo ReadTodo(SqliteDataReader reader)
+        {
+            return new Todo
+            {
+                Id = reader.GetInt32(0),
+                Title = reader.GetString(1),
+                Description = reader.IsDBNull(2) ? null : reader.GetString(2),
+                IsCompleted = reader.GetInt32(3) == 1,
+                CreatedAt = DateTime.Parse(reader.GetString(4))
+            };
         }
     }
 }
