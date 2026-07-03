@@ -3,43 +3,54 @@ using TodoApi.Models;
 
 namespace TodoApi.Services
 {
-    public class TodoService
+    public class TodoService : ITodoService
     {
-        private string _connectionString = "Data Source=todos.db";
+        private readonly string _connectionString;
 
-        public TodoService()
+        public TodoService(IConfiguration configuration)
         {
+            _connectionString = configuration.GetConnectionString("DefaultConnection");
         }
 
-        public Todo CreateTodo(Todo todo)
+        public async Task<Todo> CreateTodoAsync(Todo todo)
         {
-            using var connection = new SqliteConnection(_connectionString);
-            connection.Open();
+            await using var connection = new SqliteConnection(_connectionString);
+            await connection.OpenAsync();
+
+            var createdAt = DateTime.UtcNow;
 
             var command = connection.CreateCommand();
-            command.CommandText = $@"
+            command.CommandText = @"
                 INSERT INTO Todos (Title, Description, IsCompleted, CreatedAt)
-                VALUES ('{todo.Title}', '{todo.Description}', {(todo.IsCompleted ? 1 : 0)}, '{DateTime.UtcNow.ToString("o")}');
-                SELECT last_insert_rowid();
-            ";
+                VALUES (@Title, @Description, @IsCompleted, @CreatedAt);
+                SELECT last_insert_rowid();";
 
-            var id = Convert.ToInt32(command.ExecuteScalar());
+            command.Parameters.AddWithValue("@Title", todo.Title);
+            command.Parameters.AddWithValue("@Description", todo.Description);
+            command.Parameters.AddWithValue("@IsCompleted", todo.IsCompleted ? 1 : 0);
+            command.Parameters.AddWithValue("@CreatedAt", createdAt.ToString("o"));
+
+            var id = Convert.ToInt32(await command.ExecuteScalarAsync());
+
             todo.Id = id;
-            todo.CreatedAt = DateTime.UtcNow;
+            todo.CreatedAt = createdAt;
+
             return todo;
         }
 
-        public List<Todo> GetAllTodos()
+        public async Task<List<Todo>> GetAllTodosAsync()
         {
             var todos = new List<Todo>();
-            using var connection = new SqliteConnection(_connectionString);
-            connection.Open();
+
+            await using var connection = new SqliteConnection(_connectionString);
+            await connection.OpenAsync();
 
             var command = connection.CreateCommand();
-            command.CommandText = "SELECT * FROM Todos";
+            command.CommandText = "SELECT Id, Title, Description, IsCompleted, CreatedAt FROM Todos";
 
-            using var reader = command.ExecuteReader();
-            while (reader.Read())
+            await using var reader = await command.ExecuteReaderAsync();
+
+            while (await reader.ReadAsync())
             {
                 todos.Add(new Todo
                 {
@@ -54,57 +65,72 @@ namespace TodoApi.Services
             return todos;
         }
 
-        public Todo GetTodoById(int id)
+        public async Task<Todo?> GetTodoByIdAsync(int id)
         {
-            using var connection = new SqliteConnection(_connectionString);
-            connection.Open();
+            await using var connection = new SqliteConnection(_connectionString);
+            await connection.OpenAsync();
 
             var command = connection.CreateCommand();
-            command.CommandText = $"SELECT * FROM Todos WHERE Id = {id}";
+            command.CommandText = @"
+                SELECT Id, Title, Description, IsCompleted, CreatedAt
+                FROM Todos
+                WHERE Id = @Id";
 
-            using var reader = command.ExecuteReader();
-            if (reader.Read())
+            command.Parameters.AddWithValue("@Id", id);
+
+            await using var reader = await command.ExecuteReaderAsync();
+
+            if (!await reader.ReadAsync())
+                return null;
+
+            return new Todo
             {
-                return new Todo
-                {
-                    Id = reader.GetInt32(0),
-                    Title = reader.GetString(1),
-                    Description = reader.GetString(2),
-                    IsCompleted = reader.GetInt32(3) == 1,
-                    CreatedAt = DateTime.Parse(reader.GetString(4))
-                };
-            }
-
-            return null;
+                Id = reader.GetInt32(0),
+                Title = reader.GetString(1),
+                Description = reader.GetString(2),
+                IsCompleted = reader.GetInt32(3) == 1,
+                CreatedAt = DateTime.Parse(reader.GetString(4))
+            };
         }
 
-        public Todo UpdateTodo(int id, Todo todo)
+        public async Task<Todo?> UpdateTodoAsync(int id, Todo todo)
         {
-            using var connection = new SqliteConnection(_connectionString);
-            connection.Open();
+            await using var connection = new SqliteConnection(_connectionString);
+            await connection.OpenAsync();
 
             var command = connection.CreateCommand();
-            command.CommandText = $@"
+            command.CommandText = @"
                 UPDATE Todos
-                SET Title = '{todo.Title}', Description = '{todo.Description}', IsCompleted = {(todo.IsCompleted ? 1 : 0)}
-                WHERE Id = {id}
-            ";
+                SET Title = @Title,
+                    Description = @Description,
+                    IsCompleted = @IsCompleted
+                WHERE Id = @Id";
 
-            var rowsAffected = command.ExecuteNonQuery();
+            command.Parameters.AddWithValue("@Title", todo.Title);
+            command.Parameters.AddWithValue("@Description", todo.Description);
+            command.Parameters.AddWithValue("@IsCompleted", todo.IsCompleted ? 1 : 0);
+            command.Parameters.AddWithValue("@Id", id);
 
-            todo.Id = id;
-            return todo;
+            var rowsAffected = await command.ExecuteNonQueryAsync();
+
+            if (rowsAffected == 0)
+                return null;
+
+            return await GetTodoByIdAsync(id);
         }
 
-        public bool DeleteTodo(int id)
+        public async Task<bool> DeleteTodoAsync(int id)
         {
-            using var connection = new SqliteConnection(_connectionString);
-            connection.Open();
+            await using var connection = new SqliteConnection(_connectionString);
+            await connection.OpenAsync();
 
             var command = connection.CreateCommand();
-            command.CommandText = $"DELETE FROM Todos WHERE Id = {id}";
+            command.CommandText = "DELETE FROM Todos WHERE Id = @Id";
 
-            var rowsAffected = command.ExecuteNonQuery();
+            command.Parameters.AddWithValue("@Id", id);
+
+            var rowsAffected = await command.ExecuteNonQueryAsync();
+
             return rowsAffected > 0;
         }
     }

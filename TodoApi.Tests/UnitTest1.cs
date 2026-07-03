@@ -1,95 +1,170 @@
-using Xunit;
-using TodoApi.Services;
-using TodoApi.Models;
-using TodoApi.Controllers;
 using Microsoft.AspNetCore.Mvc;
+using Moq;
+using TodoApi.Controllers;
+using TodoApi.Models;
+using TodoApi.Services;
+using Xunit;
 
 namespace TodoApi.Tests;
 
-public class UnitTest1
+public class TodoControllerTests
 {
-    [Fact]
-    public void Test1()
+    private readonly Mock<ITodoService> _todoServiceMock;
+    private readonly TodoController _controller;
+
+    public TodoControllerTests()
     {
-        var service = new TodoService();
-        Assert.True(true);
+        _todoServiceMock = new Mock<ITodoService>();
+        _controller = new TodoController(_todoServiceMock.Object);
     }
 
     [Fact]
-    public void TestCreateTodo()
+    public async Task CreateTodo_ReturnsOk()
     {
-        var service = new TodoService();
+        // Arrange
         var todo = new Todo
         {
+            Id = 1,
             Title = "Test",
             Description = "Test Description",
             IsCompleted = false
         };
 
-        var result = service.CreateTodo(todo);
+        _todoServiceMock
+            .Setup(x => x.CreateTodoAsync(It.IsAny<Todo>()))
+            .ReturnsAsync(todo);
 
-        Assert.NotNull(result);
-        Assert.True(result.Id > 0);
+        // Act
+        var result = await _controller.CreateTodo(todo);
+
+        // Assert
+        var okResult = Assert.IsType<OkObjectResult>(result);
+        var returnedTodo = Assert.IsType<Todo>(okResult.Value);
+
+        Assert.Equal(1, returnedTodo.Id);
+        Assert.Equal("Test", returnedTodo.Title);
     }
 
     [Fact]
-    public void TestGetTodo()
+    public async Task GetTodoById_ReturnsTodo_WhenExists()
     {
-        var service = new TodoService();
-        var todos = service.GetAllTodos();
-
-        Assert.True(todos.Count > 0);
-    }
-
-    [Fact]
-    public void UpdateTest()
-    {
-        var service = new TodoService();
+        // Arrange
         var todo = new Todo
         {
+            Id = 1,
+            Title = "Test"
+        };
+
+        _todoServiceMock
+            .Setup(x => x.GetTodoByIdAsync(1))
+            .ReturnsAsync(todo);
+
+        // Act
+        var result = await _controller.GetTodo(new GetTodoRequest { Id = 1 });
+
+        // Assert
+        var okResult = Assert.IsType<OkObjectResult>(result);
+        var returnedTodo = Assert.IsType<Todo>(okResult.Value);
+
+        Assert.Equal(1, returnedTodo.Id);
+    }
+
+    [Fact]
+    public async Task GetTodoById_ReturnsNotFound()
+    {
+        _todoServiceMock
+            .Setup(x => x.GetTodoByIdAsync(100))
+            .ReturnsAsync((Todo?)null);
+
+        var result = await _controller.GetTodo(new GetTodoRequest
+        {
+            Id = 100
+        });
+
+        Assert.IsType<NotFoundResult>(result);
+    }
+
+    [Fact]
+    public async Task GetAllTodos_ReturnsList()
+    {
+        var todos = new List<Todo>
+        {
+            new Todo { Id = 1, Title = "Todo1" },
+            new Todo { Id = 2, Title = "Todo2" }
+        };
+
+        _todoServiceMock
+            .Setup(x => x.GetAllTodosAsync())
+            .ReturnsAsync(todos);
+
+        var result = await _controller.GetTodo(new GetTodoRequest());
+
+        var okResult = Assert.IsType<OkObjectResult>(result);
+
+        var returnedTodos = Assert.IsAssignableFrom<List<Todo>>(okResult.Value);
+
+        Assert.Equal(2, returnedTodos.Count);
+    }
+
+    [Fact]
+    public async Task UpdateTodo_ReturnsOk()
+    {
+        var updatedTodo = new Todo
+        {
+            Id = 1,
             Title = "Updated",
             Description = "Updated Description",
             IsCompleted = true
         };
 
-        var result = service.UpdateTodo(1, todo);
-        Assert.NotNull(result);
+        _todoServiceMock
+            .Setup(x => x.GetTodoByIdAsync(1))
+            .ReturnsAsync(updatedTodo);
+
+        _todoServiceMock
+            .Setup(x => x.UpdateTodoAsync(1, It.IsAny<Todo>()))
+            .ReturnsAsync(updatedTodo);
+
+        var request = new UpdateTodoRequest
+        {
+            Id = 1,
+            Title = "Updated",
+            Description = "Updated Description",
+            IsCompleted = true
+        };
+
+        var result = await _controller.UpdateTodo(request);
+
+        Assert.IsType<OkObjectResult>(result);
     }
 
     [Fact]
-    public void DeleteWorks()
+    public async Task DeleteTodo_ReturnsOk()
     {
-        var service = new TodoService();
-        var result = service.DeleteTodo(999);
+        _todoServiceMock
+            .Setup(x => x.DeleteTodoAsync(1))
+            .ReturnsAsync(true);
 
-        Assert.False(result);
+        var result = await _controller.DeleteTodo(new DeleteTodoRequest
+        {
+            Id = 1
+        });
+
+        Assert.IsType<OkObjectResult>(result);
     }
 
     [Fact]
-    public void ControllerTest()
+    public async Task DeleteTodo_ReturnsNotFound()
     {
-        var controller = new TodoController();
-        var todo = new Todo { Title = "Test", Description = "Desc" };
+        _todoServiceMock
+            .Setup(x => x.DeleteTodoAsync(100))
+            .ReturnsAsync(false);
 
-        var result = controller.CreateTodo(todo);
+        var result = await _controller.DeleteTodo(new DeleteTodoRequest
+        {
+            Id = 100
+        });
 
-        Assert.NotNull(result);
-    }
-
-    [Fact]
-    public void TestEverything()
-    {
-        var service = new TodoService();
-
-        var todo1 = service.CreateTodo(new Todo { Title = "1", Description = "D1" });
-        var todo2 = service.CreateTodo(new Todo { Title = "2", Description = "D2" });
-
-        var all = service.GetAllTodos();
-
-        service.UpdateTodo(todo1.Id, new Todo { Title = "Updated", Description = "D1" });
-
-        service.DeleteTodo(todo2.Id);
-
-        Assert.True(all.Count >= 2);
+        Assert.IsType<NotFoundResult>(result);
     }
 }
