@@ -15,3 +15,12 @@ x86/
 
 # NuGet Packages
 *.nupkg
+
+# Build results
+[Bb]in/
+[Oo]bj/
+
+# SQLite database (created at runtime)
+*.db
+*.db-shm
+*.db-wal
