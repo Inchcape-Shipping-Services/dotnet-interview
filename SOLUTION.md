@@ -1,65 +1,70 @@
 # Solution Documentation
 
-**Candidate Name:** [Your Name]  
-**Completion Date:** [Date]
+**Candidate Name:** Gauri Kale  
+**Completion Date:** 9-07-2026
 
 ---
 
 ## Problems Identified
 
-_Describe the issues you found in the original implementation. Consider aspects like:_
-- Architecture and design patterns
-- Code quality and maintainability
-- Security vulnerabilities
-- Performance concerns
-- Testing gaps
+During review of the current implementation I found the following issues:
 
-[Your analysis here]
+- Inefficient EF Core usage
+- Missing Dependency Injection so making code hard to test and tightly coupled
+- As classes are not following the SOLID principles and also tightly coupled, it is hard to maintain
+- Lack of a DbContext configuration
+
 
 ---
 
 ## Architectural Decisions
 
-_Explain the architecture you chose and why. Consider:_
-- Design patterns applied
-- Project structure changes
-- Technology choices
-- Separation of concerns
+- Project is organized with clear separation of concerns:
+  - `Controllers` handle HTTP and request/response mapping.
+  - `Services` contain business logic 
+  - `Interfaces` and data access orchestration (`IToDoServices` / `TodoService`).
+  - `Data` contains EF Core `ToDoDbContext`.
+  - `Models` contain domain DTOs/entities.
+- Technology choices:
+  - .NET 8, ASP.NET Core Web API
+  - EF Core as ORM with `DbContext` and `DbSet<Todo>`
+- Patterns:
+  - Dependency Injection for `ToDoDbContext` and `IToDoServices`
+  - Service layer pattern to isolate controller
+- Rationale:
+  - This structure improves testability, maintainability, and separates responsibilities making it easier to further change the functionlity.
 
-[Your decisions here]
 
 ---
 
 ## Trade-offs
 
-_Discuss compromises you made and the reasoning behind them. Consider:_
-- What did you prioritize?
-- What did you defer or simplify?
-- What alternatives did you consider?
+Prioritized correctness : fixes minimized breaking changes (kept synchronous EF calls instead of converting to async to limit scope/time).
+- Deferred:
+  - Full async conversion (e.g., `SaveChangesAsync`, `ToListAsync`) to a follow-up task.
+  - input validation
+- Alternatives considered:
+  - Introducing DTOs/AutoMapper — deferred to keep PR small.
+  - Switching to paging for GetAll
 
-[Your trade-offs here]
 
 ---
 
 ## How to Run
 
 ### Prerequisites
-[List required software, versions, etc.]
+- .NET 8 SDK
+- Local DB configured (SQLite/SQL Server as configured in `Program.cs`)
+- Visual Studio 2026 or `dotnet` CLI
 
 ### Build
-```bash
-# Add your build commands
-```
+dotnet build TodoApi.sln
 
 ### Run
-```bash
-# Add your run commands
-```
+dotnet run --project TodoApi
 
 ### Test
-```bash
-# Add your test commands
-```
+dotnet test
 
 ---
 
@@ -69,45 +74,44 @@ _Discuss compromises you made and the reasoning behind them. Consider:_
 
 #### Create TODO
 ```
-Method: [HTTP method]
-URL: [endpoint]
-Request Body: [example]
-Response: [example]
+Method: POST
+URL: /api/createTodo
+Request Body:  { "title": "A", "description": "B", "isCompleted": false }
+Response: 200 OK
 ```
 
 #### Get TODO(s)
 ```
-Method: [HTTP method]
-URL: [endpoint]
-Request: [example]
-Response: [example]
+Method: 
+URL: /api/getTodo
 ```
 
 #### Update TODO
 ```
-Method: [HTTP method]
-URL: [endpoint]
-Request Body: [example]
-Response: [example]
+Method: 
+URL:  /api/updateTodo
+Request Body: {"id": 1, "title": "AA", "description": "BB", "isCompleted": false }
+Response: 200 OK/ 404 Not Found
 ```
 
 #### Delete TODO
 ```
-Method: [HTTP method]
-URL: [endpoint]
-Request: [example]
-Response: [example]
+Method: 
+URL: /api/deleteTodo
+Request: "id": 1
+Response:  200 OK/ 404 Not Found
 ```
 
 ---
 
 ## Future Improvements
 
-_What would you do if you had more time? Consider:_
-- Additional features
-- Performance optimizations
-- Enhanced testing
-- Better documentation
-- Deployment considerations
+- Convert EF operations to async to improve scalability.
+- Replace POST-based reads with RESTful GET endpoints.
+- Add request validation and model binding.
+- Introduce DTOs and AutoMapper to separate API.
+- Proper error handling and logging middleware instead of try/catch
+- Add pagination and filtering
+- Add unit and integration tests for controller and service layers.
+- avoid returning exception messages to clients.
 
-[Your ideas here]

@@ -1,24 +1,45 @@
-using Xunit;
-using TodoApi.Services;
-using TodoApi.Models;
-using TodoApi.Controllers;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using TodoApi.Controllers;
+using TodoApi.Data;
+using TodoApi.Interfaces;
+using TodoApi.Models;
+using TodoApi.Services;
+using Xunit;
 
 namespace TodoApi.Tests;
 
-public class UnitTest1
+public class UnitTest1 : IDisposable
 {
+    private readonly ServiceProvider _provider;
+    private readonly IServiceScope _scope;
+    private readonly IToDoServices _service;
+    public UnitTest1()
+    {
+        var services = new ServiceCollection();
+
+        services.AddDbContext<ToDoDbContext>(opts => opts.UseInMemoryDatabase("TestDb"));
+
+        // Register your service implementation
+        services.AddScoped<IToDoServices, TodoService>();
+
+        _provider = services.BuildServiceProvider();
+        _scope = _provider.CreateScope();
+        _service = _scope.ServiceProvider.GetRequiredService<IToDoServices>();
+    }
+
     [Fact]
     public void Test1()
     {
-        var service = new TodoService();
+        //var service = new TodoService();
         Assert.True(true);
     }
 
     [Fact]
     public void TestCreateTodo()
     {
-        var service = new TodoService();
+        
         var todo = new Todo
         {
             Title = "Test",
@@ -26,7 +47,7 @@ public class UnitTest1
             IsCompleted = false
         };
 
-        var result = service.CreateTodo(todo);
+        var result = _service.CreateTodo(todo);
 
         Assert.NotNull(result);
         Assert.True(result.Id > 0);
@@ -35,8 +56,8 @@ public class UnitTest1
     [Fact]
     public void TestGetTodo()
     {
-        var service = new TodoService();
-        var todos = service.GetAllTodos();
+        //var service = new TodoService();
+        var todos = _service.GetAllTodos();
 
         Assert.True(todos.Count > 0);
     }
@@ -44,7 +65,7 @@ public class UnitTest1
     [Fact]
     public void UpdateTest()
     {
-        var service = new TodoService();
+        //var service = new TodoService();
         var todo = new Todo
         {
             Title = "Updated",
@@ -52,15 +73,15 @@ public class UnitTest1
             IsCompleted = true
         };
 
-        var result = service.UpdateTodo(1, todo);
+        var result = _service.UpdateTodo(1, todo);
         Assert.NotNull(result);
     }
 
     [Fact]
     public void DeleteWorks()
     {
-        var service = new TodoService();
-        var result = service.DeleteTodo(999);
+        //var service = new TodoService();
+        var result = _service.DeleteTodo(999);
 
         Assert.False(result);
     }
@@ -68,28 +89,36 @@ public class UnitTest1
     [Fact]
     public void ControllerTest()
     {
-        var controller = new TodoController();
+        var controller = new TodoController(_service);
         var todo = new Todo { Title = "Test", Description = "Desc" };
 
-        var result = controller.CreateTodo(todo);
+        var actionResult = controller.CreateTodo(todo);
 
-        Assert.NotNull(result);
+        var okResult = Assert.IsType<OkObjectResult>(actionResult);
+        var created = Assert.IsType<Todo>(okResult.Value);
+        Assert.True(created.Id > 0);
     }
 
     [Fact]
     public void TestEverything()
     {
-        var service = new TodoService();
+        //var service = new TodoService();
 
-        var todo1 = service.CreateTodo(new Todo { Title = "1", Description = "D1" });
-        var todo2 = service.CreateTodo(new Todo { Title = "2", Description = "D2" });
+        var todo1 = _service.CreateTodo(new Todo { Title = "1", Description = "D1" });
+        var todo2 = _service.CreateTodo(new Todo { Title = "2", Description = "D2" });
 
-        var all = service.GetAllTodos();
+        var all = _service.GetAllTodos();
 
-        service.UpdateTodo(todo1.Id, new Todo { Title = "Updated", Description = "D1" });
+        _service.UpdateTodo(todo1.Id, new Todo { Title = "Updated", Description = "D1" });
 
-        service.DeleteTodo(todo2.Id);
+        _service.DeleteTodo(todo2.Id);
 
         Assert.True(all.Count >= 2);
+    }
+
+    public void Dispose()
+    {
+        _scope.Dispose();
+        _provider.Dispose();
     }
 }
