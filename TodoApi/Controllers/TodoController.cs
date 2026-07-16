@@ -1,69 +1,87 @@
 using Microsoft.AspNetCore.Mvc;
 using TodoApi.Models;
-using TodoApi.Services;
+using TodoApi.Interfaces;
 
 namespace TodoApi.Controllers
 {
     [ApiController]
-    [Route("api")]
+    [Route("api/[Action]")]
     public class TodoController : ControllerBase
     {
-        public TodoController()
+        private readonly ITodoService _todoService;
+        public TodoController(ITodoService todoService)
         {
+            _todoService = todoService;
         }
 
-        [HttpPost("createTodo")]
-        public IActionResult CreateTodo([FromBody] Todo todo)
+        [HttpPost]
+        public async Task<IActionResult> CreateTodo([FromBody] Todo todo)
         {
+            if (todo == null)
+            {                
+                return BadRequest("Todo must have values");
+            }
             try
             {
-                var todoService = new TodoService();
-                var result = todoService.CreateTodo(todo);
-                return Ok(result);
+                var result = await _todoService.CreateTodo(todo);
+                if (result)
+                {
+                    return Ok(new { message = "Todo Added Successfully" });
+                }
+                return Problem("Sorry internal error occured");
             }
             catch (Exception ex)
             {
-                return BadRequest(ex.Message);
+                return Problem(ex.Message);
             }
         }
 
-        [HttpPost("getTodo")]
-        public IActionResult GetTodo([FromBody] GetTodoRequest request)
+        [HttpGet]
+        public async Task<IActionResult> GetTodo()
         {
             try
             {
-                var todoService = new TodoService();
-                if (request.Id.HasValue)
-                {
-                    var todo = todoService.GetTodoById(request.Id.Value);
-                    if (todo == null)
-                    {
-                        return NotFound();
-                    }
-                    return Ok(todo);
-                }
-                else
-                {
-                    var todos = todoService.GetAllTodos();
-                    return Ok(todos);
-                }
+                var todos = await _todoService.GetAllTodos();
+                return Ok(todos);
             }
             catch (Exception ex)
             {
-                return BadRequest(ex.Message);
+                return Problem(ex.Message);
             }
         }
 
-        [HttpPost("updateTodo")]
-        public IActionResult UpdateTodo([FromBody] UpdateTodoRequest request)
+        [HttpGet("{id}")]
+        public async Task<IActionResult> GetTodo(int id)
         {
             try
             {
-                var todoService = new TodoService();
-                var existingTodo = todoService.GetTodoById(request.Id);
+                var todo = await _todoService.GetTodoById(id);
+                if (todo == null)
+                {
+                    return NotFound(new{message = $"Todo with Id {id} was not found."});
+                }
+                return Ok(todo);
+                    
+            }
+            catch (Exception ex)
+            {
+                return Problem(ex.Message);
+            }
+        }
+
+        [HttpPut]
+        public async Task<IActionResult> UpdateTodo([FromBody] UpdateTodoRequest request)
+        {
+            if (request == null)
+            {                
+                return BadRequest("Request must have values");
+            }
+            try
+            {
+                var existingTodo = await _todoService.GetTodoById(request.Id);
                 if (existingTodo == null)
                 {
-                    return NotFound();
+                    return NotFound(new{message = $"Todo with Id {request.Id} was not found."});
                 }
 
                 var todo = new Todo
@@ -72,51 +90,45 @@ namespace TodoApi.Controllers
                     Description = request.Description,
                     IsCompleted = request.IsCompleted
                 };
-
-                var result = todoService.UpdateTodo(request.Id, todo);
-                return Ok(result);
+                
+                var result = await _todoService.UpdateTodo(request.Id, todo);
+                if (result)
+                {
+                    return Ok(new { message = "Todo Updated Successfully" });
+                }
+                return Problem("Sorry internal error occured");
             }
             catch (Exception ex)
             {
-                return BadRequest(ex.Message);
+                return Problem(ex.Message);
             }
         }
 
-        [HttpPost("deleteTodo")]
-        public IActionResult DeleteTodo([FromBody] DeleteTodoRequest request)
+        [HttpDelete("{id}")]
+        public async Task<IActionResult> DeleteTodo(int id)
         {
+            if (id == 0) return BadRequest(new { message = "Todo Id is required" });
             try
             {
-                var todoService = new TodoService();
-                var result = todoService.DeleteTodo(request.Id);
+                var result = await _todoService.DeleteTodo(id);
                 if (result)
                 {
                     return Ok(new { message = "Todo deleted successfully" });
                 }
-                return NotFound();
+                return NotFound(new{message = $"Todo with Id {id} was not found."});
             }
             catch (Exception ex)
             {
-                return BadRequest(ex.Message);
+                return Problem(ex.Message);
             }
         }
-    }
-
-    public class GetTodoRequest
-    {
-        public int? Id { get; set; }
     }
 
     public class UpdateTodoRequest
     {
         public int Id { get; set; }
-        public string Title { get; set; }
-        public string Description { get; set; }
+        public string Title { get; set; } = String.Empty;
+        public string Description { get; set; } = String.Empty;
         public bool IsCompleted { get; set; }
-    }
-
-    public class DeleteTodoRequest
-    {
-        public int Id { get; set; }
     }
 }
