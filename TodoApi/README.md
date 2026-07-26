@@ -25,12 +25,19 @@ dotnet run
 
 ## API Endpoints
 
-All endpoints are under `/api`:
+Authentication endpoint:
 
-- `POST /api/createTodo` - Create a new TODO item
-- `POST /api/getTodo` - Get TODO item(s)
-- `POST /api/updateTodo` - Update a TODO item
-- `POST /api/deleteTodo` - Delete a TODO item
+- `POST /api/auth/login` - Get JWT access token
+
+Protected TODO endpoints are under `/api/todos` and require Bearer token:
+
+- `POST /api/todos` - Create a new TODO item
+- `GET /api/todos` - Get all TODO items
+- `GET /api/todos/{id}` - Get a TODO item by id
+- `PUT /api/todos/{id}` - Update a TODO item
+- `DELETE /api/todos/{id}` - Delete a TODO item
+
+JWT settings are configured under `Jwt`. Use environment variables or secret stores for production.
 
 ## Testing
 
@@ -42,4 +49,24 @@ dotnet test
 
 ## Database
 
-The application uses SQLite with a file-based database (`todos.db`) that is automatically created on startup.
+The application uses SQLite with Entity Framework Core.
+
+- Connection string is configured under `ConnectionStrings:TodoDb`
+- Startup migrations are controlled by `Database:ApplyMigrationsOnStartup`
+
+## Security Notes
+
+- `appsettings.json` does not contain production secrets.
+- Use environment variables or secret manager for `Jwt:Issuer`, `Jwt:Audience`, `Jwt:Key`, `Jwt:DemoUsername`, and `Jwt:DemoPassword`.
+
+## Logging
+
+The API uses structured logging with Serilog:
+
+- Console logs for local debugging
+- Rolling daily log files under `TodoApi/logs`
+
+## Model Structure
+
+- `Models/Entities` - Persistence entities
+- `Models/Requests` - API request DTOs
