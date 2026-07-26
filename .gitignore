@@ -12,6 +12,17 @@
 [Rr]elease/
 x64/
 x86/
+**/bin/
+**/obj/
+TestResults/
+*.trx
+
+# Runtime artifacts
+logs/
+**/logs/
+*.db
+*.db-shm
+*.db-wal
 
 # NuGet Packages
 *.nupkg

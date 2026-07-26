@@ -1,122 +1,87 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using TodoApi.Models;
+using TodoApi.Mappers;
+using TodoApi.Models.Requests;
 using TodoApi.Services;
 
 namespace TodoApi.Controllers
 {
+    [Authorize]
     [ApiController]
-    [Route("api")]
+    [Route("api/todos")]
     public class TodoController : ControllerBase
     {
-        public TodoController()
+        private readonly ITodoService _todoService;
+        private readonly ILogger<TodoController> _logger;
+
+        public TodoController(ITodoService todoService, ILogger<TodoController> logger)
         {
+            _todoService = todoService;
+            _logger = logger;
         }
 
-        [HttpPost("createTodo")]
-        public IActionResult CreateTodo([FromBody] Todo todo)
+        [HttpPost]
+        public async Task<IActionResult> CreateTodo([FromBody] CreateTodoRequest request, CancellationToken cancellationToken)
         {
-            try
-            {
-                var todoService = new TodoService();
-                var result = todoService.CreateTodo(todo);
-                return Ok(result);
-            }
-            catch (Exception ex)
-            {
-                return BadRequest(ex.Message);
-            }
+            var todo = request.ToEntity();
+
+            var createdTodo = await _todoService.CreateTodoAsync(todo, cancellationToken);
+            _logger.LogInformation("Controller created todo id: {TodoId}", createdTodo.Id);
+
+            return CreatedAtAction(nameof(GetTodoById), new { id = createdTodo.Id }, createdTodo);
         }
 
-        [HttpPost("getTodo")]
-        public IActionResult GetTodo([FromBody] GetTodoRequest request)
+        [HttpGet]
+        public async Task<IActionResult> GetAllTodos(CancellationToken cancellationToken)
         {
-            try
-            {
-                var todoService = new TodoService();
-                if (request.Id.HasValue)
-                {
-                    var todo = todoService.GetTodoById(request.Id.Value);
-                    if (todo == null)
-                    {
-                        return NotFound();
-                    }
-                    return Ok(todo);
-                }
-                else
-                {
-                    var todos = todoService.GetAllTodos();
-                    return Ok(todos);
-                }
-            }
-            catch (Exception ex)
-            {
-                return BadRequest(ex.Message);
-            }
+            var todos = await _todoService.GetAllTodosAsync(cancellationToken);
+            return Ok(todos);
         }
 
-        [HttpPost("updateTodo")]
-        public IActionResult UpdateTodo([FromBody] UpdateTodoRequest request)
+        [HttpGet("{id:int}")]
+        public async Task<IActionResult> GetTodoById(int id, CancellationToken cancellationToken)
         {
-            try
+            var todo = await _todoService.GetTodoByIdAsync(id, cancellationToken);
+            if (todo == null)
             {
-                var todoService = new TodoService();
-                var existingTodo = todoService.GetTodoById(request.Id);
-                if (existingTodo == null)
-                {
-                    return NotFound();
-                }
-
-                var todo = new Todo
-                {
-                    Title = request.Title,
-                    Description = request.Description,
-                    IsCompleted = request.IsCompleted
-                };
-
-                var result = todoService.UpdateTodo(request.Id, todo);
-                return Ok(result);
-            }
-            catch (Exception ex)
-            {
-                return BadRequest(ex.Message);
-            }
-        }
-
-        [HttpPost("deleteTodo")]
-        public IActionResult DeleteTodo([FromBody] DeleteTodoRequest request)
-        {
-            try
-            {
-                var todoService = new TodoService();
-                var result = todoService.DeleteTodo(request.Id);
-                if (result)
-                {
-                    return Ok(new { message = "Todo deleted successfully" });
-                }
                 return NotFound();
             }
-            catch (Exception ex)
-            {
-                return BadRequest(ex.Message);
-            }
+
+            return Ok(todo);
         }
-    }
 
-    public class GetTodoRequest
-    {
-        public int? Id { get; set; }
-    }
+        [HttpPut("{id:int}")]
+        public async Task<IActionResult> UpdateTodo(int id, [FromBody] UpdateTodoRequest request, CancellationToken cancellationToken)
+        {
+            var existingTodo = await _todoService.GetTodoByIdAsync(id, cancellationToken);
+            if (existingTodo == null)
+            {
+                return NotFound();
+            }
 
-    public class UpdateTodoRequest
-    {
-        public int Id { get; set; }
-        public string Title { get; set; }
-        public string Description { get; set; }
-        public bool IsCompleted { get; set; }
-    }
+            var todoToUpdate = request.ToEntity(id, existingTodo.CreatedAt);
 
-    public class DeleteTodoRequest
-    {
-        public int Id { get; set; }
+            var updated = await _todoService.UpdateTodoAsync(todoToUpdate, cancellationToken);
+            if (!updated)
+            {
+                return NotFound();
+            }
+
+            _logger.LogInformation("Controller updated todo id: {TodoId}", id);
+            return Ok(todoToUpdate);
+        }
+
+        [HttpDelete("{id:int}")]
+        public async Task<IActionResult> DeleteTodo(int id, CancellationToken cancellationToken)
+        {
+            var deleted = await _todoService.DeleteTodoAsync(id, cancellationToken);
+            if (!deleted)
+            {
+                return NotFound();
+            }
+
+            _logger.LogInformation("Controller deleted todo id: {TodoId}", id);
+            return NoContent();
+        }
     }
 }
