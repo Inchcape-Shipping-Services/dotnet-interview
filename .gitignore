@@ -15,3 +15,58 @@ x86/
 
 # NuGet Packages
 *.nupkg
+
+# Additional ignores
+# Rider
+.idea/
+*.sln.iml
+
+# User-specific files
+*.rsuser
+*.DotSettings.user
+
+# The packages folder can be ignored because of PackageReference
+**/packages/*
+
+# EF Local DB / SQLite files
+*.db
+*.sqlite
+*.mdf
+*.ldf
+
+# ASP.NET Core
+appsettings.*.Local.json
+appsettings.*.Secrets.json
+secrets.json
+
+# Certificates
+*.pfx
+*.p12
+*.cer
+*.pem
+
+# Logs
+logs/
+*.log
+
+# Test results
+TestResults/
+*.trx
+*.coverage
+coverage.*
+
+# Docker
+docker-compose.override.yml
+
+# VS Code
+.vscode/
+
+# macOS
+.DS_Store
+
+# Windows
+Thumbs.db
+Desktop.ini
+
+# Temporary files
+*~

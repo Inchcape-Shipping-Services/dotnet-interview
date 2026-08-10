@@ -1,111 +1,86 @@
-using Microsoft.Data.Sqlite;
+
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using TodoApi.Data;
 using TodoApi.Models;
 
 namespace TodoApi.Services
 {
-    public class TodoService
+    public class TodoService : ITodoService
     {
-        private string _connectionString = "Data Source=todos.db";
+        private readonly TodoDbContext _db;
+        private readonly ILogger<TodoService> _logger;
 
-        public TodoService()
+        public TodoService(TodoDbContext db, ILogger<TodoService>? logger = null)
         {
+            _db = db;
+            _logger = logger ?? NullLogger<TodoService>.Instance;
         }
 
-        public Todo CreateTodo(Todo todo)
+        public async Task<Todo> CreateTodoAsync(Todo todo)
         {
-            using var connection = new SqliteConnection(_connectionString);
-            connection.Open();
-
-            var command = connection.CreateCommand();
-            command.CommandText = $@"
-                INSERT INTO Todos (Title, Description, IsCompleted, CreatedAt)
-                VALUES ('{todo.Title}', '{todo.Description}', {(todo.IsCompleted ? 1 : 0)}, '{DateTime.UtcNow.ToString("o")}');
-                SELECT last_insert_rowid();
-            ";
-
-            var id = Convert.ToInt32(command.ExecuteScalar());
-            todo.Id = id;
             todo.CreatedAt = DateTime.UtcNow;
+            await _db.Todos.AddAsync(todo);
+            await _db.SaveChangesAsync();
+            _logger.LogInformation("Created Todo {Id} Title={Title}", todo.Id, todo.Title);
             return todo;
         }
 
-        public List<Todo> GetAllTodos()
+        public async Task<List<Todo>> GetAllTodosAsync()
         {
-            var todos = new List<Todo>();
-            using var connection = new SqliteConnection(_connectionString);
-            connection.Open();
-
-            var command = connection.CreateCommand();
-            command.CommandText = "SELECT * FROM Todos";
-
-            using var reader = command.ExecuteReader();
-            while (reader.Read())
-            {
-                todos.Add(new Todo
-                {
-                    Id = reader.GetInt32(0),
-                    Title = reader.GetString(1),
-                    Description = reader.GetString(2),
-                    IsCompleted = reader.GetInt32(3) == 1,
-                    CreatedAt = DateTime.Parse(reader.GetString(4))
-                });
-            }
-
-            return todos;
+            _logger.LogDebug("Retrieving all todos");
+            var list = await _db.Todos.AsNoTracking().ToListAsync();
+            _logger.LogInformation("Retrieved {Count} todos", list.Count);
+            return list;
         }
 
-        public Todo GetTodoById(int id)
+        public async Task<Todo?> GetTodoByIdAsync(int id)
         {
-            using var connection = new SqliteConnection(_connectionString);
-            connection.Open();
-
-            var command = connection.CreateCommand();
-            command.CommandText = $"SELECT * FROM Todos WHERE Id = {id}";
-
-            using var reader = command.ExecuteReader();
-            if (reader.Read())
-            {
-                return new Todo
-                {
-                    Id = reader.GetInt32(0),
-                    Title = reader.GetString(1),
-                    Description = reader.GetString(2),
-                    IsCompleted = reader.GetInt32(3) == 1,
-                    CreatedAt = DateTime.Parse(reader.GetString(4))
-                };
-            }
-
-            return null;
-        }
-
-        public Todo UpdateTodo(int id, Todo todo)
-        {
-            using var connection = new SqliteConnection(_connectionString);
-            connection.Open();
-
-            var command = connection.CreateCommand();
-            command.CommandText = $@"
-                UPDATE Todos
-                SET Title = '{todo.Title}', Description = '{todo.Description}', IsCompleted = {(todo.IsCompleted ? 1 : 0)}
-                WHERE Id = {id}
-            ";
-
-            var rowsAffected = command.ExecuteNonQuery();
-
-            todo.Id = id;
+            _logger.LogDebug("Retrieving todo by id {Id}", id);
+            var todo = await _db.Todos.AsNoTracking().FirstOrDefaultAsync(t => t.Id == id);
+            if (todo == null)
+                _logger.LogInformation("Todo {Id} not found", id);
+            else
+                _logger.LogInformation("Found Todo {Id}", id);
             return todo;
         }
 
-        public bool DeleteTodo(int id)
+        public async Task<Todo> UpdateTodoAsync(int id, Todo todo)
         {
-            using var connection = new SqliteConnection(_connectionString);
-            connection.Open();
+            var existing = await _db.Todos.FindAsync(id);
+            if (existing == null)
+            {
+                _logger.LogWarning("Update attempted for non-existing Todo {Id}", id);
+                return todo; // caller checks existence
+            }
 
-            var command = connection.CreateCommand();
-            command.CommandText = $"DELETE FROM Todos WHERE Id = {id}";
+            existing.Title = todo.Title;
+            existing.Description = todo.Description;
+            existing.IsCompleted = todo.IsCompleted;
 
-            var rowsAffected = command.ExecuteNonQuery();
-            return rowsAffected > 0;
+            _db.Todos.Update(existing);
+            await _db.SaveChangesAsync();
+            _logger.LogInformation("Updated Todo {Id}", id);
+            return existing;
+        }
+
+        public async Task<bool> DeleteTodoAsync(int id)
+        {
+            var existing = await _db.Todos.FindAsync(id);
+            if (existing == null)
+            {
+                _logger.LogInformation("Delete attempted for non-existing Todo {Id}", id);
+                return false;
+            }
+
+            _db.Todos.Remove(existing);
+            var rows = await _db.SaveChangesAsync();
+            var deleted = rows > 0;
+            if (deleted)
+                _logger.LogInformation("Deleted Todo {Id}", id);
+            return deleted;
         }
     }
 }
+
