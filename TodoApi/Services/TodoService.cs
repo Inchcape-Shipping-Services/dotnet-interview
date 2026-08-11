@@ -1,111 +1,114 @@
-using Microsoft.Data.Sqlite;
-using TodoApi.Models;
+using TodoApi.DTOs;
+using TodoApi.Exceptions;
+using TodoApi.Interfaces;
+using TodoApi.Mapping;
 
-namespace TodoApi.Services
+namespace TodoApi.Services;
+
+public class TodoService : ITodoService
 {
-    public class TodoService
+    private readonly ITodoRepository _todoRepository;
+    private readonly ILogger<TodoService> _logger;
+
+    public TodoService(
+        ITodoRepository todoRepository,
+        ILogger<TodoService> logger)
     {
-        private string _connectionString = "Data Source=todos.db";
+        _todoRepository = todoRepository;
+        _logger = logger;
+    }
 
-        public TodoService()
+    public async Task<IEnumerable<TodoResponse>> GetAllAsync()
+    {
+        _logger.LogInformation("Getting all TODO items.");
+
+        var todos = await _todoRepository.GetAllAsync();
+
+        return todos.Select(x => x.ToResponse());
+    }
+
+    public async Task<TodoResponse> GetByIdAsync(int id)
+    {
+        _logger.LogInformation(
+            "Getting TODO item with id {TodoId}.",
+            id);
+
+        var todo = await _todoRepository.GetByIdAsync(id);
+
+        if (todo is null)
         {
+            _logger.LogWarning(
+                "TODO item with id {TodoId} was not found.",
+                id);
+
+            throw new TodoNotFoundException(id);
         }
 
-        public Todo CreateTodo(Todo todo)
+        return todo.ToResponse();
+    }
+
+    public async Task<TodoResponse> CreateAsync(
+        CreateTodoRequest request)
+    {
+        _logger.LogInformation(
+            "Creating TODO item with title {Title}.",
+            request.Title);
+
+        var todo = request.ToEntity();
+
+        var createdTodo =
+            await _todoRepository.AddAsync(todo);
+
+        return createdTodo.ToResponse();
+    }
+
+    public async Task<TodoResponse> UpdateAsync(
+        int id,
+        UpdateTodoRequest request)
+    {
+        _logger.LogInformation(
+            "Updating TODO item with id {TodoId}.",
+            id);
+
+        var todo = await _todoRepository.GetByIdAsync(id);
+
+        if (todo is null)
         {
-            using var connection = new SqliteConnection(_connectionString);
-            connection.Open();
+            _logger.LogWarning(
+                "Cannot update TODO item with id {TodoId}.",
+                id);
 
-            var command = connection.CreateCommand();
-            command.CommandText = $@"
-                INSERT INTO Todos (Title, Description, IsCompleted, CreatedAt)
-                VALUES ('{todo.Title}', '{todo.Description}', {(todo.IsCompleted ? 1 : 0)}, '{DateTime.UtcNow.ToString("o")}');
-                SELECT last_insert_rowid();
-            ";
-
-            var id = Convert.ToInt32(command.ExecuteScalar());
-            todo.Id = id;
-            todo.CreatedAt = DateTime.UtcNow;
-            return todo;
+            throw new TodoNotFoundException(id);
         }
 
-        public List<Todo> GetAllTodos()
+        request.UpdateEntity(todo);
+
+        await _todoRepository.UpdateAsync(todo);
+
+        return todo.ToResponse();
+    }
+
+    public async Task DeleteAsync(int id)
+    {
+        _logger.LogInformation(
+            "Deleting TODO item with id {TodoId}.",
+            id);
+
+        var todo = await _todoRepository.GetByIdAsync(id);
+
+        if (todo is null)
         {
-            var todos = new List<Todo>();
-            using var connection = new SqliteConnection(_connectionString);
-            connection.Open();
+            _logger.LogWarning(
+                "Cannot delete TODO item with id {TodoId}.",
+                id);
 
-            var command = connection.CreateCommand();
-            command.CommandText = "SELECT * FROM Todos";
-
-            using var reader = command.ExecuteReader();
-            while (reader.Read())
-            {
-                todos.Add(new Todo
-                {
-                    Id = reader.GetInt32(0),
-                    Title = reader.GetString(1),
-                    Description = reader.GetString(2),
-                    IsCompleted = reader.GetInt32(3) == 1,
-                    CreatedAt = DateTime.Parse(reader.GetString(4))
-                });
-            }
-
-            return todos;
+            throw new TodoNotFoundException(id);
         }
 
-        public Todo GetTodoById(int id)
-        {
-            using var connection = new SqliteConnection(_connectionString);
-            connection.Open();
+        await _todoRepository.DeleteAsync(todo);
 
-            var command = connection.CreateCommand();
-            command.CommandText = $"SELECT * FROM Todos WHERE Id = {id}";
-
-            using var reader = command.ExecuteReader();
-            if (reader.Read())
-            {
-                return new Todo
-                {
-                    Id = reader.GetInt32(0),
-                    Title = reader.GetString(1),
-                    Description = reader.GetString(2),
-                    IsCompleted = reader.GetInt32(3) == 1,
-                    CreatedAt = DateTime.Parse(reader.GetString(4))
-                };
-            }
-
-            return null;
-        }
-
-        public Todo UpdateTodo(int id, Todo todo)
-        {
-            using var connection = new SqliteConnection(_connectionString);
-            connection.Open();
-
-            var command = connection.CreateCommand();
-            command.CommandText = $@"
-                UPDATE Todos
-                SET Title = '{todo.Title}', Description = '{todo.Description}', IsCompleted = {(todo.IsCompleted ? 1 : 0)}
-                WHERE Id = {id}
-            ";
-
-            var rowsAffected = command.ExecuteNonQuery();
-
-            todo.Id = id;
-            return todo;
-        }
-
-        public bool DeleteTodo(int id)
-        {
-            using var connection = new SqliteConnection(_connectionString);
-            connection.Open();
-
-            var command = connection.CreateCommand();
-            command.CommandText = $"DELETE FROM Todos WHERE Id = {id}";
-
-            var rowsAffected = command.ExecuteNonQuery();
-            return rowsAffected > 0;
-        }
+        _logger.LogInformation(
+            "TODO item with id {TodoId} deleted.",
+            id);
     }
 }
