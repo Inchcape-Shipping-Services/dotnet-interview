@@ -1,122 +1,65 @@
 using Microsoft.AspNetCore.Mvc;
-using TodoApi.Models;
-using TodoApi.Services;
+using TodoApi.DTOs;
+using TodoApi.Interfaces;
 
-namespace TodoApi.Controllers
+namespace TodoApi.Controllers;
+
+[ApiController]
+[Route("api/[controller]")]
+public class TodoController : ControllerBase
 {
-    [ApiController]
-    [Route("api")]
-    public class TodoController : ControllerBase
+    private readonly ITodoService _todoService;
+
+    public TodoController(ITodoService todoService)
     {
-        public TodoController()
-        {
-        }
-
-        [HttpPost("createTodo")]
-        public IActionResult CreateTodo([FromBody] Todo todo)
-        {
-            try
-            {
-                var todoService = new TodoService();
-                var result = todoService.CreateTodo(todo);
-                return Ok(result);
-            }
-            catch (Exception ex)
-            {
-                return BadRequest(ex.Message);
-            }
-        }
-
-        [HttpPost("getTodo")]
-        public IActionResult GetTodo([FromBody] GetTodoRequest request)
-        {
-            try
-            {
-                var todoService = new TodoService();
-                if (request.Id.HasValue)
-                {
-                    var todo = todoService.GetTodoById(request.Id.Value);
-                    if (todo == null)
-                    {
-                        return NotFound();
-                    }
-                    return Ok(todo);
-                }
-                else
-                {
-                    var todos = todoService.GetAllTodos();
-                    return Ok(todos);
-                }
-            }
-            catch (Exception ex)
-            {
-                return BadRequest(ex.Message);
-            }
-        }
-
-        [HttpPost("updateTodo")]
-        public IActionResult UpdateTodo([FromBody] UpdateTodoRequest request)
-        {
-            try
-            {
-                var todoService = new TodoService();
-                var existingTodo = todoService.GetTodoById(request.Id);
-                if (existingTodo == null)
-                {
-                    return NotFound();
-                }
-
-                var todo = new Todo
-                {
-                    Title = request.Title,
-                    Description = request.Description,
-                    IsCompleted = request.IsCompleted
-                };
-
-                var result = todoService.UpdateTodo(request.Id, todo);
-                return Ok(result);
-            }
-            catch (Exception ex)
-            {
-                return BadRequest(ex.Message);
-            }
-        }
-
-        [HttpPost("deleteTodo")]
-        public IActionResult DeleteTodo([FromBody] DeleteTodoRequest request)
-        {
-            try
-            {
-                var todoService = new TodoService();
-                var result = todoService.DeleteTodo(request.Id);
-                if (result)
-                {
-                    return Ok(new { message = "Todo deleted successfully" });
-                }
-                return NotFound();
-            }
-            catch (Exception ex)
-            {
-                return BadRequest(ex.Message);
-            }
-        }
+        _todoService = todoService;
     }
 
-    public class GetTodoRequest
+    [HttpGet]
+    public async Task<ActionResult<IEnumerable<TodoResponse>>> GetAll()
     {
-        public int? Id { get; set; }
+        var todos = await _todoService.GetAllAsync();
+
+        return Ok(todos);
     }
 
-    public class UpdateTodoRequest
+    [HttpGet("{id:int}")]
+    public async Task<ActionResult<TodoResponse>> GetById(int id)
     {
-        public int Id { get; set; }
-        public string Title { get; set; }
-        public string Description { get; set; }
-        public bool IsCompleted { get; set; }
+        var todo = await _todoService.GetByIdAsync(id);
+
+        return Ok(todo);
     }
 
-    public class DeleteTodoRequest
+    [HttpPost]
+    public async Task<ActionResult<TodoResponse>> Create(
+        [FromBody] CreateTodoRequest request)
     {
-        public int Id { get; set; }
+        var todo = await _todoService.CreateAsync(request);
+
+        return CreatedAtAction(
+            nameof(GetById),
+            new { id = todo.Id },
+            todo);
+    }
+
+    [HttpPut("{id:int}")]
+    public async Task<ActionResult<TodoResponse>> Update(
+        int id,
+        [FromBody] UpdateTodoRequest request)
+    {
+        var todo = await _todoService.UpdateAsync(
+            id,
+            request);
+
+        return Ok(todo);
+    }
+
+    [HttpDelete("{id:int}")]
+    public async Task<IActionResult> Delete(int id)
+    {
+        await _todoService.DeleteAsync(id);
+
+        return NoContent();
     }
 }
