@@ -1,4 +1,7 @@
 using Microsoft.Data.Sqlite;
+using TodoApi.Middleware;
+using TodoApi.Repositories;
+using TodoApi.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -8,9 +11,15 @@ builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
-var app = builder.Build();
+//register dependancies
+builder.Services.AddScoped<ITodoRepository, TodoRepository>();
+builder.Services.AddScoped<ITodoService, TodoService>();
 
-InitializeDatabase();
+var app = builder.Build();
+app.UseMiddleware<ExceptionMiddleware>();
+
+var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+await InitializeDatabaseAsync(connectionString!);
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
@@ -25,13 +34,12 @@ app.UseAuthorization();
 
 app.MapControllers();
 
-app.Run();
+await app.RunAsync();
 
-void InitializeDatabase()
+async Task InitializeDatabaseAsync(string connectionString)
 {
-    var connectionString = "Data Source=todos.db";
     using var connection = new SqliteConnection(connectionString);
-    connection.Open();
+    await connection.OpenAsync();
 
     var command = connection.CreateCommand();
     command.CommandText = @"
@@ -43,7 +51,7 @@ void InitializeDatabase()
             CreatedAt TEXT NOT NULL
         )
     ";
-    command.ExecuteNonQuery();
+    await command.ExecuteNonQueryAsync();
 
     Console.WriteLine("Database initialized successfully");
 }

@@ -1,122 +1,86 @@
 using Microsoft.AspNetCore.Mvc;
-using TodoApi.Models;
+using TodoApi.Dtos;
 using TodoApi.Services;
 
 namespace TodoApi.Controllers
 {
     [ApiController]
-    [Route("api")]
+    [Route("api/todos")]
     public class TodoController : ControllerBase
     {
-        public TodoController()
+        private readonly ITodoService _todoService;
+        private readonly ILogger<TodoController> _logger;
+        public TodoController(ITodoService todoService, ILogger<TodoController> logger)
         {
+            _todoService = todoService;
+            _logger=logger;
         }
 
-        [HttpPost("createTodo")]
-        public IActionResult CreateTodo([FromBody] Todo todo)
+        [HttpPost("CreateTodo")]
+        public async Task<IActionResult> CreateTodo([FromBody] CreateTodoRequestDto inputDto)
         {
-            try
+            _logger.LogInformation( "Creating todo with title {Title}",inputDto.Title);
+            var result = await _todoService.CreateAsync(inputDto);
+            if(result == null)
             {
-                var todoService = new TodoService();
-                var result = todoService.CreateTodo(todo);
-                return Ok(result);
+                _logger.LogWarning("Error Ocurred While creating Todo : {Title}", inputDto.Title);
+                return NotFound(new { Message = "Error Ocurred While creating Todo" });
             }
-            catch (Exception ex)
-            {
-                return BadRequest(ex.Message);
-            }
+            _logger.LogInformation("Todo created successfully with Id {TodoId}",result.Id);
+
+            return Ok(result);
         }
 
-        [HttpPost("getTodo")]
-        public IActionResult GetTodo([FromBody] GetTodoRequest request)
+        [HttpGet("GetAllTodos")]
+        public async Task<IActionResult> GetAllTodos()
         {
-            try
-            {
-                var todoService = new TodoService();
-                if (request.Id.HasValue)
-                {
-                    var todo = todoService.GetTodoById(request.Id.Value);
-                    if (todo == null)
-                    {
-                        return NotFound();
-                    }
-                    return Ok(todo);
-                }
-                else
-                {
-                    var todos = todoService.GetAllTodos();
-                    return Ok(todos);
-                }
-            }
-            catch (Exception ex)
-            {
-                return BadRequest(ex.Message);
-            }
+            _logger.LogInformation("Fetching all todos");
+
+            var todos = await _todoService.GetAllAsync();
+
+            _logger.LogInformation("Fetched {Count} todos", todos.Count);
+
+            return Ok(todos);
         }
 
-        [HttpPost("updateTodo")]
-        public IActionResult UpdateTodo([FromBody] UpdateTodoRequest request)
+        [HttpGet("GetTodoById{id:int}")]
+        public async Task<IActionResult> GetTodoById(int id)
         {
-            try
-            {
-                var todoService = new TodoService();
-                var existingTodo = todoService.GetTodoById(request.Id);
-                if (existingTodo == null)
-                {
-                    return NotFound();
-                }
+            _logger.LogInformation("Fetching todo with Id {TodoId}", id);
 
-                var todo = new Todo
-                {
-                    Title = request.Title,
-                    Description = request.Description,
-                    IsCompleted = request.IsCompleted
-                };
+            var todo = await _todoService.GetByIdAsync(id);
 
-                var result = todoService.UpdateTodo(request.Id, todo);
-                return Ok(result);
-            }
-            catch (Exception ex)
+            if (todo == null)
             {
-                return BadRequest(ex.Message);
+                _logger.LogWarning("Todo not found with Id {TodoId}", id);
+                return NotFound(new { Message = "Todo not found" });
             }
+
+            return Ok(todo);
         }
 
-        [HttpPost("deleteTodo")]
-        public IActionResult DeleteTodo([FromBody] DeleteTodoRequest request)
+        [HttpPut("UpdateTodo{id:int}")]
+        public async Task<IActionResult> UpdateTodo([FromBody] UpdateTodoRequestDto request)
         {
-            try
-            {
-                var todoService = new TodoService();
-                var result = todoService.DeleteTodo(request.Id);
-                if (result)
-                {
-                    return Ok(new { message = "Todo deleted successfully" });
-                }
-                return NotFound();
-            }
-            catch (Exception ex)
-            {
-                return BadRequest(ex.Message);
-            }
+            _logger.LogInformation( "Updating todo with Id {TodoId}",request.Id);
+
+            var result = await _todoService.UpdateAsync(request.Id, request);
+            _logger.LogInformation("Todo updated successfully with Id {TodoId}",request.Id);
+            return Ok(result);
         }
-    }
 
-    public class GetTodoRequest
-    {
-        public int? Id { get; set; }
-    }
-
-    public class UpdateTodoRequest
-    {
-        public int Id { get; set; }
-        public string Title { get; set; }
-        public string Description { get; set; }
-        public bool IsCompleted { get; set; }
-    }
-
-    public class DeleteTodoRequest
-    {
-        public int Id { get; set; }
+        [HttpDelete("DeleteTodo{id:int}")]
+        public async Task<IActionResult> DeleteTodo(int id)
+        {
+            _logger.LogInformation("Deleting todo with Id {TodoId}",id);
+            var result = await _todoService.DeleteAsync(id);
+            if (result)
+            {
+                _logger.LogInformation("Todo deleted successfully with Id {TodoId}",id);
+                return Ok(new { message = "Todo deleted successfully" });
+            }
+            _logger.LogWarning("Delete failed. Todo not found with Id {TodoId}",id);
+            throw new KeyNotFoundException("Todo not found");
+        }
     }
 }
